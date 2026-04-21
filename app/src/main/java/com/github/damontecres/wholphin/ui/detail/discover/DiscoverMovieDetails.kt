@@ -59,15 +59,16 @@ import com.github.damontecres.wholphin.ui.components.DialogPopup
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialog
+import com.github.damontecres.wholphin.ui.discover.buildSeerrLibraryDialog
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialogInfo
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.rememberInt
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.serializer.toUUIDOrNull
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DiscoverMovieDetails(
@@ -95,6 +96,7 @@ fun DiscoverMovieDetails(
     val request4kEnabled by viewModel.request4kEnabled.collectAsState(false)
     val canCancel by viewModel.canCancelRequest.collectAsState()
 
+    val scope = rememberCoroutineScope()
     var overviewDialog by remember { mutableStateOf<ItemDetailsDialogInfo?>(null) }
     var moreDialog by remember { mutableStateOf<DialogParams?>(null) }
 
@@ -167,13 +169,24 @@ fun DiscoverMovieDetails(
                             )
                     },
                     goToOnClick = {
-                        movie.mediaInfo?.jellyfinMediaId?.toUUIDOrNull()?.let {
-                            viewModel.navigateTo(
-                                Destination.MediaItem(
-                                    itemId = it,
-                                    type = BaseItemKind.MOVIE,
-                                ),
-                            )
+                        scope.launch {
+                            val matches = withContext(Dispatchers.IO) { viewModel.resolveJellyfinMatches() }
+                            when {
+                                matches.size > 1 -> {
+                                    moreDialog =
+                                        buildSeerrLibraryDialog(destination.item, matches) {
+                                            viewModel.navigateTo(it.destination)
+                                        }
+                                }
+
+                                matches.size == 1 -> {
+                                    viewModel.navigateTo(matches.first().destination)
+                                }
+
+                                else -> {
+                                    viewModel.navigateTo(destination.item.destination)
+                                }
+                            }
                         }
                     },
                     moreOnClick = {

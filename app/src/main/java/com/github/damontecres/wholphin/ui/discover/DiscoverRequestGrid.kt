@@ -6,7 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
@@ -17,8 +20,11 @@ import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrApi
+import com.github.damontecres.wholphin.services.SeerrJellyfinMatchResolver
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.cards.DiscoverItemCard
+import com.github.damontecres.wholphin.ui.components.DialogParams
+import com.github.damontecres.wholphin.ui.components.DialogPopup
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.GridTitle
 import com.github.damontecres.wholphin.ui.components.LoadingPage
@@ -42,6 +48,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 @HiltViewModel(assistedFactory = DiscoverRequestViewModel.Factory::class)
@@ -50,6 +59,7 @@ class DiscoverRequestViewModel
     constructor(
         @param:ApplicationContext private val context: Context,
         private val seerrService: SeerrService,
+        private val seerrJellyfinMatchResolver: SeerrJellyfinMatchResolver,
         val navigationManager: NavigationManager,
         private val api: SeerrApi,
         @Assisted val type: DiscoverRequestType,
@@ -65,6 +75,9 @@ class DiscoverRequestViewModel
 
         private val _state = MutableStateFlow(DiscoverRequestState())
         val state: StateFlow<DiscoverRequestState> = _state
+
+        suspend fun resolveJellyfinMatches(item: DiscoverItem) =
+            seerrJellyfinMatchResolver.findMatches(item)
 
         init {
             viewModelScope.launchDefault {
@@ -165,6 +178,8 @@ fun DiscoverRequestGrid(
         is DataLoadingState.Success<List<DiscoverItem?>> -> {
             val gridFocusRequester = remember { FocusRequester() }
             LaunchedEffect(Unit) { gridFocusRequester.tryRequestFocus() }
+            val scope = rememberCoroutineScope()
+            var libraryDialog by remember { mutableStateOf<DialogParams?>(null) }
             Column(
                 modifier = modifier,
             ) {
@@ -174,7 +189,25 @@ fun DiscoverRequestGrid(
                     initialPosition = destination.startIndex,
                     pager = s.data,
                     onClickItem = { index, item ->
-                        viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(item))
+                        scope.launch {
+                            val matches = withContext(Dispatchers.IO) { viewModel.resolveJellyfinMatches(item) }
+                            when {
+                                matches.size > 1 -> {
+                                    libraryDialog =
+                                        buildSeerrLibraryDialog(item, matches) {
+                                            viewModel.navigationManager.navigateTo(it.destination)
+                                        }
+                                }
+
+                                matches.size == 1 -> {
+                                    viewModel.navigationManager.navigateTo(matches.first().destination)
+                                }
+
+                                else -> {
+                                    viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(item))
+                                }
+                            }
+                        }
                     },
                     onLongClickItem = { index, item -> },
                     onClickPlay = { _, _ -> },
@@ -191,6 +224,16 @@ fun DiscoverRequestGrid(
                             width = Dp.Unspecified,
                         )
                     },
+                )
+            }
+            libraryDialog?.let { params ->
+                DialogPopup(
+                    showDialog = true,
+                    title = params.title,
+                    dialogItems = params.items,
+                    onDismissRequest = { libraryDialog = null },
+                    dismissOnClick = true,
+                    waitToLoad = params.fromLongClick,
                 )
             }
         }

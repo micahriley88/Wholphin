@@ -19,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,7 +38,10 @@ import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.SeerrJellyfinMatchResolver
 import com.github.damontecres.wholphin.services.SeerrService
+import com.github.damontecres.wholphin.ui.components.DialogParams
+import com.github.damontecres.wholphin.ui.components.DialogPopup
 import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.listToDotString
@@ -51,8 +55,11 @@ import com.github.damontecres.wholphin.util.DiscoverRequestType
 import com.google.common.cache.CacheBuilder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -62,6 +69,7 @@ class SeerrDiscoverViewModel
     constructor(
         @param:ApplicationContext private val context: Context,
         private val seerrService: SeerrService,
+        private val seerrJellyfinMatchResolver: SeerrJellyfinMatchResolver,
         val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
     ) : ViewModel() {
@@ -163,6 +171,9 @@ class SeerrDiscoverViewModel
                 .build<Int, DiscoverRating>()
 
         // TODO this is not very efficient
+        suspend fun resolveJellyfinMatches(item: DiscoverItem) =
+            seerrJellyfinMatchResolver.findMatches(item)
+
         fun fetchRating(item: DiscoverItem) {
             viewModelScope.launchIO {
                 val cachedResult = ratingCache.getIfPresent(item.id)
@@ -254,6 +265,8 @@ fun SeerrDiscoverPage(
         viewModel.updateBackdrop(focusedItem)
     }
     var firstFocused by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var libraryDialog by remember { mutableStateOf<DialogParams?>(null) }
     LaunchedEffect(state.trending) {
         if (!firstFocused && state.trending.items is DataLoadingState.Success<*>) {
             firstFocused = focusRequesters.getOrNull(0)?.tryRequestFocus("discover") == true
@@ -320,7 +333,25 @@ fun SeerrDiscoverPage(
                             row = row,
                             onClickItem = { index, item ->
                                 position = RowColumn(rowIndex, index)
-                                viewModel.navigationManager.navigateTo(item.destination)
+                                scope.launch {
+                                    val matches = withContext(Dispatchers.IO) { viewModel.resolveJellyfinMatches(item) }
+                                    when {
+                                        matches.size > 1 -> {
+                                            libraryDialog =
+                                                buildSeerrLibraryDialog(item, matches) {
+                                                    viewModel.navigationManager.navigateTo(it.destination)
+                                                }
+                                        }
+
+                                        matches.size == 1 -> {
+                                            viewModel.navigationManager.navigateTo(matches.first().destination)
+                                        }
+
+                                        else -> {
+                                            viewModel.navigationManager.navigateTo(item.destination)
+                                        }
+                                    }
+                                }
                             },
                             onLongClickItem = { index, item -> },
                             onCardFocus = { index -> position = RowColumn(rowIndex, index) },
@@ -342,5 +373,15 @@ fun SeerrDiscoverPage(
                 }
             }
         }
+    }
+    libraryDialog?.let { params ->
+        DialogPopup(
+            showDialog = true,
+            title = params.title,
+            dialogItems = params.items,
+            onDismissRequest = { libraryDialog = null },
+            dismissOnClick = true,
+            waitToLoad = params.fromLongClick,
+        )
     }
 }

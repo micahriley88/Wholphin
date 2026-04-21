@@ -16,6 +16,7 @@ import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.SeerrJellyfinMatchResolver
 import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
@@ -53,6 +54,7 @@ class DiscoverSeriesViewModel
         private val backdropService: BackdropService,
         val serverRepository: ServerRepository,
         val seerrService: SeerrService,
+        private val seerrJellyfinMatchResolver: SeerrJellyfinMatchResolver,
         private val seerrServerRepository: SeerrServerRepository,
         @Assisted val item: DiscoverItem,
     ) : ViewModel() {
@@ -155,6 +157,9 @@ class DiscoverSeriesViewModel
                         }.orEmpty()
                 this@DiscoverSeriesViewModel.trailers.setValueOnMain(trailers)
             }
+
+        suspend fun resolveJellyfinMatches() =
+            seerrJellyfinMatchResolver.findMatches(item)
 
         fun navigateTo(destination: Destination) {
             navigationManager.navigateTo(destination)

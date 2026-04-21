@@ -17,6 +17,7 @@ import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.data.model.hasPermission
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.SeerrJellyfinMatchResolver
 import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.SeerrUserConfig
@@ -54,6 +55,7 @@ class DiscoverMovieViewModel
         private val backdropService: BackdropService,
         val serverRepository: ServerRepository,
         val seerrService: SeerrService,
+        private val seerrJellyfinMatchResolver: SeerrJellyfinMatchResolver,
         private val seerrServerRepository: SeerrServerRepository,
         @Assisted val item: DiscoverItem,
     ) : ViewModel() {
@@ -160,6 +162,9 @@ class DiscoverMovieViewModel
             val canCancel = canUserCancelRequest(user, movie.value?.mediaInfo?.requests)
             canCancelRequest.update { canCancel }
         }
+
+        suspend fun resolveJellyfinMatches() =
+            seerrJellyfinMatchResolver.findMatches(item)
 
         fun navigateTo(destination: Destination) {
             navigationManager.navigateTo(destination)
